@@ -1,0 +1,14 @@
+voice_agent_project/
+├── main.py                 # Will now only contain FastAPI routes and orchestration.
++├── config.py               # To load and manage all API keys and settings.
++├── schemas.py              # To define all Pydantic request/response models.
++├── services/
++│   ├── __init__.py
++│   ├── stt_service.py      # All AssemblyAI transcription logic.
++│   ├── llm_service.py      # All Google Gemini and chat history logic.
++│   └── tts_service.py      # All Murf AI text-to-speech logic.
+├── templates/
+│   └── index.html
+├── static/
+│   ├── script.js
+│   └── style.css

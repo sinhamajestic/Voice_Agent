@@ -1,0 +1,9 @@
+fastapi>=0.111.0
+uvicorn[standard]
+python-dotenv
+requests
+pydantic
+pydantic-settings 
+Jinja2
+assemblyai
+google-generativeai
