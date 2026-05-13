@@ -1,14 +1,19 @@
-voice_agent_project/
-├── main.py                 # Will now only contain FastAPI routes and orchestration.
-+├── config.py               # To load and manage all API keys and settings.
-+├── schemas.py              # To define all Pydantic request/response models.
-+├── services/
-+│   ├── __init__.py
-+│   ├── stt_service.py      # All AssemblyAI transcription logic.
-+│   ├── llm_service.py      # All Google Gemini and chat history logic.
-+│   └── tts_service.py      # All Murf AI text-to-speech logic.
+voice_agent/
+├── main.py                  # FastAPI routes + orchestration
+├── config.py                # Pydantic settings: API keys, model names, voice config
+├── schemas.py               # Pydantic request/response models
+├── services/
+│   ├── __init__.py
+│   ├── stt_service.py       # Sarvam Saaras v3 (speech-to-text)
+│   ├── llm_service.py       # Google Gemini 2.0 Flash (reasoning)
+│   └── tts_service.py       # Sarvam Bulbul v3 (text-to-speech)
 ├── templates/
-│   └── index.html
+│   └── index.html           # Single-page voice UI
 ├── static/
-│   ├── script.js
-│   └── style.css
+│   ├── script.js            # Recording, state machine, playback
+│   └── style.css            # Mic animations
+├── .env.example             # Keys template
+├── .gitignore               # Includes .env protection
+├── .gitattributes
+├── req.txt                  # Python dependencies
+└── README.md

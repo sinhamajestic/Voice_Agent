@@ -1,13 +1,14 @@
 document.addEventListener("DOMContentLoaded", () => {
-    // --- Element Selectors ---
+    // --- Elements ---
     const micButton = document.getElementById('mic-button');
     const statusText = document.getElementById('status-text');
     const audioPlayer = document.getElementById('agent-audio-player');
 
-    // --- State Management ---
+    // --- State ---
     const sessionId = crypto.randomUUID();
     let appState = 'ready'; // ready | recording | thinking | speaking
-    let mediaRecorder, audioChunks = [];
+    let mediaRecorder;
+    let audioChunks = [];
 
     // --- UI Controller ---
     function setAppState(newState) {
@@ -16,8 +17,9 @@ document.addEventListener("DOMContentLoaded", () => {
         micButton.disabled = isTransient;
 
         document.querySelectorAll('.mic-icon').forEach(icon => icon.classList.add('hidden'));
-        document.querySelector(`.mic-icon[data-state="${appState}"]`).classList.remove('hidden');
-        
+        const activeIcon = document.querySelector(`.mic-icon[data-state="${appState}"]`);
+        if (activeIcon) activeIcon.classList.remove('hidden');
+
         micButton.classList.toggle('is-recording', appState === 'recording');
         micButton.classList.toggle('is-speaking', appState === 'speaking');
 
@@ -40,7 +42,7 @@ document.addEventListener("DOMContentLoaded", () => {
     async function playAgentResponse(audioUrl) {
         setAppState('speaking');
         try {
-            audioPlayer.src = audioUrl;
+            audioPlayer.src = audioUrl; // Accepts both http(s) URLs and data: URLs
             await audioPlayer.play();
             audioPlayer.onended = () => setAppState('ready');
         } catch (err) {
@@ -54,19 +56,30 @@ document.addEventListener("DOMContentLoaded", () => {
         setAppState('thinking');
         const formData = new FormData();
         formData.append("file", audioBlob, "recording.webm");
-        
+
         try {
-            const res = await fetch(`/agent/chat_audio/${sessionId}`, { method: "POST", body: formData });
+            const res = await fetch(`/agent/chat_audio/${sessionId}`, {
+                method: "POST",
+                body: formData,
+            });
             const data = await res.json();
-            if (!res.ok) throw new Error(data.text || "Server error");
-            await playAgentResponse(data.audio_url);
+
+            // The server may return 200 with an error audio for soft failures
+            // (e.g. transcription couldn't make out the speech). In that case
+            // we still play the audio so the user hears guidance.
+            if (data && data.audio_url) {
+                await playAgentResponse(data.audio_url);
+            } else {
+                throw new Error(data.detail || "Server error");
+            }
         } catch (error) {
+            console.error(error);
             statusText.textContent = `Error: ${error.message}`;
             setAppState('ready');
         }
     }
 
-    // --- MediaRecorder Functions ---
+    // --- MediaRecorder ---
     async function startRecording() {
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -79,12 +92,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (audioBlob.size > 1000) {
                     submitAudio(audioBlob);
                 } else {
-                    setAppState('ready'); 
+                    setAppState('ready');
                 }
             };
             mediaRecorder.start();
             setAppState('recording');
         } catch (error) {
+            console.error(error);
             statusText.textContent = "Mic permission denied.";
         }
     }
@@ -93,6 +107,5 @@ document.addEventListener("DOMContentLoaded", () => {
         if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
     }
 
-    // Initialize the app state
     setAppState('ready');
 });

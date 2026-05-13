@@ -1,51 +1,91 @@
-import assemblyai as aai
-from config import settings
+"""
+Speech-to-Text service backed by Sarvam Saaras v3.
+
+Saaras v3 is Sarvam's current multi-mode STT model. It replaces both the
+previous AssemblyAI integration and Sarvam's older Saarika v2.5 (which
+the docs flag for upcoming deprecation).
+
+What it does well for our use case:
+- Native handling of Hindi, Hinglish, and 22+ Indian languages
+- Telephony-optimized (8 kHz audio handling for the future Pro tier)
+- Automatic language detection when language_code="unknown"
+- Five output modes via the mode parameter:
+    transcribe  - text in the spoken language (default, what we use)
+    translate   - translate Indic speech to English
+    verbatim    - exact word-for-word, no normalization
+    translit    - phonetic Latin script
+    codemix     - preserves code-mixed output as spoken
+- INR billing through an Indian provider
+"""
+
+from io import BytesIO
 from typing import Optional
 
-# --- Service Initialization ---
+from sarvamai import SarvamAI
 
-# Configure the AssemblyAI SDK with the API key from our settings.
-# This is done once when the module is imported.
+from config import settings
+
+
+# --- Client Initialization ---
+
 try:
-    aai.settings.api_key = settings.ASSEMBLYAI_API_KEY
-    transcriber = aai.Transcriber()
+    _client = SarvamAI(api_subscription_key=settings.SARVAM_API_KEY)
 except Exception as e:
-    # If the API key is not set, the transcriber will not be available.
-    # The application can handle this gracefully by checking if 'transcriber' is None.
-    print(f"⚠️ AssemblyAI API key not configured. Transcription service will be unavailable. Error: {e}")
-    transcriber = None
+    # If the key is missing or malformed at import time, we log it but allow
+    # the app to start. Calls to transcribe_audio will fail loudly later.
+    print(f"WARNING: Sarvam client could not initialize. STT will be unavailable. Error: {e}")
+    _client = None
 
-# --- Main Service Function ---
 
-def transcribe_audio(audio_data: bytes) -> Optional[str]:
+def transcribe_audio(audio_data: bytes, filename: str = "recording.webm") -> Optional[str]:
     """
-    Transcribes the given audio data using the AssemblyAI service.
+    Transcribe raw audio bytes using Sarvam Saaras v3.
 
     Args:
-        audio_data: The raw byte data of the audio file to be transcribed.
+        audio_data: Raw audio bytes received from the upload (any common
+            container; Sarvam accepts wav, mp3, webm, m4a).
+        filename: Hint filename so the SDK can infer the media type. The
+            extension matters more than the basename.
 
     Returns:
-        The transcribed text as a string if successful, otherwise None.
-        Returns None if the transcription service is not available, if the
-        transcription fails, or if the resulting text is empty.
+        The transcribed text in the spoken language, or None on any failure.
+        None is a signal to the caller to play the transcription error
+        message, not a hard error.
     """
-    if not transcriber:
-        print("❌ Cannot transcribe audio: AssemblyAI service is not initialized.")
+    if not _client:
+        print("ERROR: Cannot transcribe, Sarvam client is not initialized.")
+        return None
+
+    if not audio_data or len(audio_data) < 100:
+        # Too short to be real speech. Skip the API call.
         return None
 
     try:
-        # Use the AssemblyAI SDK to transcribe the audio data
-        transcript = transcriber.transcribe(audio_data)
+        # The Sarvam SDK accepts a file-like object. Wrap bytes in BytesIO
+        # and set a name so the SDK can detect the format from extension.
+        audio_buffer = BytesIO(audio_data)
+        audio_buffer.name = filename
 
-        # Check for transcription errors
-        if transcript.status == aai.TranscriptStatus.error:
-            print(f"❌ AssemblyAI transcription failed: {transcript.error}")
+        response = _client.speech_to_text.transcribe(
+            file=audio_buffer,
+            model=settings.STT_MODEL_NAME,
+            language_code=settings.STT_LANGUAGE_CODE,
+            # mode is only valid with saaras:v3; selects output flavor.
+            # "transcribe" returns text in the spoken language.
+            mode=settings.STT_MODE,
+        )
+
+        # Saaras returns a transcript field. Treat empty as no-speech.
+        transcript = getattr(response, "transcript", None) or ""
+        transcript = transcript.strip()
+
+        if not transcript:
             return None
 
-        # Return the transcribed text, or None if it's empty
-        return transcript.text if transcript.text else None
+        return transcript
 
     except Exception as e:
-        print(f"❌ An unexpected error occurred during transcription: {e}")
+        # Any transport, auth, or parsing failure ends up here. We log and
+        # let the caller fall back to the user-friendly error message.
+        print(f"ERROR: Sarvam Saaras transcription failed: {e}")
         return None
-

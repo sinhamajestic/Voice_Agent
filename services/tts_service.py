@@ -1,69 +1,128 @@
-import requests
-import json
-from textwrap import wrap
+"""
+Text-to-Speech service backed by Sarvam Bulbul v3.
+
+Bulbul v3 is Sarvam's flagship neural TTS (released Feb 2026) with 39
+Indian voice personas across Hindi, English, Hinglish, and 8 other Indic
+languages. It replaces the previous Murf integration.
+
+Why Bulbul v3 over Murf:
+- Voices sound natively Indian, not translated American
+- Handles code-mixed (Hinglish) text gracefully via built-in preprocessing
+- Telephony-optimized at 8kHz for the future Pro tier
+- Cheaper per character
+- Same vendor as Saaras STT, so one key, one bill, one INR invoice
+
+Notes on v3 vs v2:
+- v2 speakers (anushka, manisha, vidya, arya, abhilash, karun, hitesh) are
+  NOT available in v3. Speaker catalogs are not interchangeable.
+- v3 drops pitch and loudness parameters (silently ignored if passed).
+- v3 adds temperature for prosody variation control.
+- v3 max input: 2500 chars (was 1500 in v2).
+"""
+
+import base64
 import re
+from textwrap import wrap
 from typing import Optional
+
+from sarvamai import SarvamAI
 
 from config import settings
 
-def generate_audio_from_text(text: str, is_error_message: bool = False) -> Optional[str]:
-    """
-    Generates audio from the given text using the Murf AI TTS API.
 
-    This function handles text cleaning, chunking to respect API limits,
-    and making the actual API request.
+# --- Client Initialization ---
+
+try:
+    _client = SarvamAI(api_subscription_key=settings.SARVAM_API_KEY)
+except Exception as e:
+    print(f"WARNING: Sarvam client could not initialize. TTS will be unavailable. Error: {e}")
+    _client = None
+
+
+def _clean_text_for_tts(text: str) -> str:
+    """
+    Strip markdown-like syntax that should not be spoken.
+
+    Removes numbered list prefixes ("1. ", "2. "), bullet markers, and
+    collapses newlines so the TTS does not pause oddly mid-sentence.
+    """
+    cleaned = re.sub(r"^\s*\d+\.\s*", "", text, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\s*[-*]\s*", "", cleaned, flags=re.MULTILINE)
+    cleaned = cleaned.replace("\n", " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def generate_audio_from_text(
+    text: str,
+    is_error_message: bool = False,
+) -> Optional[str]:
+    """
+    Convert text to a base64-encoded audio data URL playable in the browser.
+
+    Sarvam returns audio as base64-encoded WAV. We wrap it in a data URL so
+    the frontend can play it directly via the <audio> element's src, with
+    no separate file hosting needed. This is simpler than the old Murf flow
+    which returned an external URL.
 
     Args:
-        text: The input text to be converted to speech.
-        is_error_message: A flag to indicate if a specific voice/style should be
-                          used for delivering error messages.
+        text: The text to synthesize.
+        is_error_message: Reserved for future use (different voice or pace
+            for errors). Currently uses the same voice for consistency.
 
     Returns:
-        The URL of the generated audio file as a string, or None if an
-        error occurs or the service is not properly configured.
+        A data URL string like "data:audio/wav;base64,..." that the frontend
+        can assign directly to an <audio> element's src. Returns None on
+        failure.
     """
-    if not settings.MURF_API_KEY:
-        print("❌ Cannot generate audio: MURF_API_KEY is not set.")
+    if not _client:
+        print("ERROR: Cannot generate audio, Sarvam client is not initialized.")
+        return None
+
+    if not text or not text.strip():
         return None
 
     try:
-        # 1. Clean and prepare the text for TTS processing.
-        # Removes markdown-like syntax that shouldn't be spoken.
-        final_text_for_tts = re.sub(r'^\d+\.\s*', '', text, flags=re.MULTILINE).replace('\n', ' ').strip()
-        
-        # 2. Truncate the text to the first chunk to avoid exceeding API limits.
-        # Murf's API has a character limit, so we only send the first part.
-        first_chunk = wrap(final_text_for_tts, 2500, break_long_words=False, replace_whitespace=False)[0]
+        cleaned = _clean_text_for_tts(text)
 
-        # 3. Prepare the request headers and payload.
-        headers = {
-            "api-key": settings.MURF_API_KEY,
-            "Content-Type": "application/json; charset=utf-8"
-        }
-        
-        payload = {
-            "text": first_chunk,
-            "voiceId": settings.DEFAULT_VOICE_ID  # Use the default voice from config
-        }
+        # Truncate to first chunk if too long. Long-response chunking with
+        # audio concatenation is a future improvement; for the demo and
+        # design-partner phase, first-chunk-only keeps the system simple
+        # and keeps latency predictable.
+        chunks = wrap(
+            cleaned,
+            settings.TTS_MAX_CHARS,
+            break_long_words=False,
+            replace_whitespace=False,
+        )
+        first_chunk = chunks[0] if chunks else cleaned
 
-        # 4. Make the POST request to the Murf AI API.
-        response = requests.post(settings.MURF_TTS_URL, headers=headers, data=json.dumps(payload).encode('utf-8'), timeout=60)
-        response.raise_for_status()  # Raise an exception for bad status codes (4xx or 5xx)
+        response = _client.text_to_speech.convert(
+            text=first_chunk,
+            model=settings.TTS_MODEL_NAME,
+            speaker=settings.TTS_SPEAKER,
+            target_language_code=settings.TTS_TARGET_LANGUAGE_CODE,
+            pace=settings.TTS_PACE,
+            # temperature is v3-specific; controls prosody variation.
+            temperature=settings.TTS_TEMPERATURE,
+        )
 
-        # 5. Parse the response and extract the audio URL.
-        murf_data = response.json()
-        audio_url = murf_data.get("audioFile") or murf_data.get("audio_url")
-
-        if not audio_url:
-            print("❌ Murf API response did not contain an audio URL.")
+        # Sarvam returns audio chunks as a list of base64-encoded strings.
+        # Concatenate them into a single base64 string for the data URL.
+        audio_chunks = getattr(response, "audios", None) or []
+        if not audio_chunks:
+            print("ERROR: Sarvam Bulbul response contained no audio data.")
             return None
 
-        return audio_url
+        # Each chunk is already a base64 WAV. Decode, concatenate raw bytes,
+        # re-encode. This is the safe path; concatenating base64 strings
+        # directly can produce invalid output when chunk lengths are not
+        # multiples of 3 bytes.
+        raw_audio = b"".join(base64.b64decode(chunk) for chunk in audio_chunks)
+        encoded = base64.b64encode(raw_audio).decode("ascii")
 
-    except requests.exceptions.RequestException as e:
-        print(f"❌ Murf API request failed: {e}")
-        return None
+        return f"data:audio/wav;base64,{encoded}"
+
     except Exception as e:
-        print(f"❌ An unexpected error occurred during TTS generation: {e}")
+        print(f"ERROR: Sarvam Bulbul TTS failed: {e}")
         return None
-

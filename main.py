@@ -1,119 +1,153 @@
-import sys
 import os
+import sys
 
-# --- Force UTF-8 encoding ---
-# This is a good practice to ensure cross-platform compatibility.
-os.environ['PYTHONIOENCODING'] = 'utf-8'
-if hasattr(sys.stdout, 'reconfigure'):
-    sys.stdout.reconfigure(encoding='utf-8')
+# Force UTF-8 stdio so Hindi/Indic text logs cleanly on Windows and old shells.
+os.environ["PYTHONIOENCODING"] = "utf-8"
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
-from fastapi import FastAPI, UploadFile, File, Request
+from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-# --- Local Imports ---
-# Import our refactored modules: settings, schemas, and services.
 from config import settings
-from schemas import TextQuery, ChatResponse, ErrorResponse
-from services.stt_service import transcribe_audio
+from schemas import ChatResponse, TextQuery
 from services.llm_service import get_llm_response
+from services.stt_service import transcribe_audio
 from services.tts_service import generate_audio_from_text
 
-# --- In-Memory Datastore for Chat History ---
-# A simple dictionary to store conversation history for each session.
-chat_histories = {}
 
-# --- FastAPI App Initialization ---
-app = FastAPI(title="AI Voice Agent API")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# --- In-Memory Datastore ---
+# Per-session chat history. Acceptable for the single-tenant demo; replaced
+# with Postgres-backed sessions in the multi-tenant refactor.
+chat_histories: dict = {}
+
+
+# --- FastAPI App ---
+app = FastAPI(title="AI Voice Agent API", version="0.2.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
-# --- Helper Functions ---
-async def generate_error_audio_response(message: str = settings.FALLBACK_MESSAGE) -> JSONResponse:
-    """Generates a generic fallback audio response for critical errors."""
+
+# --- Helpers ---
+
+
+async def _error_audio_response(
+    message: str = settings.FALLBACK_MESSAGE,
+    status_code: int = 500,
+) -> JSONResponse:
+    """
+    Build a fallback JSON response with synthesized error audio.
+
+    If TTS also fails, we degrade to a plain text error so the frontend at
+    least gets a usable response.
+    """
     audio_url = generate_audio_from_text(message, is_error_message=True)
     if audio_url:
         return JSONResponse(
-            status_code=500,
-            content={"audio_url": audio_url, "text": message, "is_error": True}
+            status_code=status_code,
+            content={
+                "audio_url": audio_url,
+                "text": message,
+                "is_error": True,
+            },
         )
-    # This is a critical failure if we can't even generate the error audio.
+
     return JSONResponse(
-        status_code=500,
-        content={"detail": "A critical error occurred and a fallback response could not be generated."}
+        status_code=status_code,
+        content={
+            "detail": "A critical error occurred and a fallback could not be generated.",
+            "is_error": True,
+        },
     )
 
-# --- Main Application Logic ---
-async def unified_chat_logic(session_id: str, user_query: str) -> JSONResponse:
+
+async def _chat_pipeline(session_id: str, user_query: str) -> JSONResponse:
     """
-    Handles the core logic: LLM interaction, history management, and TTS generation.
-    This function is now cleaner as it delegates tasks to the respective services.
+    Run the core pipeline: history -> LLM -> TTS -> response.
+
+    Pulled out so both /chat_audio and /chat_text endpoints share logic.
     """
     if not user_query or not user_query.strip():
-        return JSONResponse(status_code=400, content={"detail": "Query cannot be empty."})
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Query cannot be empty.", "is_error": True},
+        )
 
-    # 1. Initialize or retrieve chat history
-    if session_id not in chat_histories:
-        chat_histories[session_id] = []
-    
-    # 2. Get response from the LLM service
-    llm_response_text = get_llm_response(user_query, chat_histories[session_id])
-    if not llm_response_text:
-        return await generate_error_audio_response()
+    history = chat_histories.setdefault(session_id, [])
 
-    # 3. Update chat history
-    chat_histories[session_id].append({"role": "user", "parts": [user_query]})
-    chat_histories[session_id].append({"role": "model", "parts": [llm_response_text]})
+    llm_text = get_llm_response(user_query, history)
+    if not llm_text:
+        return await _error_audio_response()
 
-    # 4. Generate audio from the LLM response using the TTS service
-    audio_url = generate_audio_from_text(llm_response_text)
+    audio_url = generate_audio_from_text(llm_text)
     if not audio_url:
-        return await generate_error_audio_response()
+        return await _error_audio_response()
 
-    # 5. Send the successful response back to the client
+    # Append both turns only after we are confident the response will be
+    # delivered. Avoids saving turns that the user never heard due to TTS
+    # failures partway through.
+    history.append({"role": "user", "parts": [user_query]})
+    history.append({"role": "model", "parts": [llm_text]})
+
     response_data = ChatResponse(
         audio_url=audio_url,
         user_transcript=user_query,
-        llm_response=llm_response_text,
+        llm_response=llm_text,
     )
     return JSONResponse(content=response_data.model_dump())
 
 
-# --- API Endpoints ---
+# --- Endpoints ---
+
+
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
-    """Serves the main HTML page."""
+    """Serve the chat UI."""
     return templates.TemplateResponse("index.html", {"request": request})
+
+
+@app.get("/healthz")
+async def healthz():
+    """Liveness probe."""
+    return {"status": "ok", "version": app.version}
+
 
 @app.post("/agent/chat_audio/{session_id}")
 async def agent_chat_audio_endpoint(session_id: str, file: UploadFile = File(...)):
     """
-    Endpoint for audio-based interaction. It transcribes the audio
-    and then passes the text to the unified chat logic.
+    Voice-in, voice-out endpoint. Transcribes the upload, runs the pipeline.
     """
     try:
         audio_data = await file.read()
-        
-        # Call the STT service to get the transcript
-        transcript_text = transcribe_audio(audio_data)
+        filename = file.filename or "recording.webm"
 
-        if not transcript_text:
-            # Handle transcription failure with a specific audio message
-            return await generate_error_audio_response(settings.TRANSCRIPTION_ERROR_MESSAGE)
+        transcript = transcribe_audio(audio_data, filename=filename)
+        if not transcript:
+            return await _error_audio_response(
+                settings.TRANSCRIPTION_ERROR_MESSAGE,
+                status_code=200,  # treat as a user-facing prompt, not a server error
+            )
 
-        return await unified_chat_logic(session_id, transcript_text)
+        return await _chat_pipeline(session_id, transcript)
 
     except Exception as e:
-        print(f"❌ [Session: {session_id}] Audio processing error: {e}")
-        return await generate_error_audio_response()
+        print(f"ERROR [session={session_id}] audio processing failed: {e}")
+        return await _error_audio_response()
+
 
 @app.post("/agent/chat_text/{session_id}", response_model=ChatResponse)
 async def agent_chat_text_endpoint(session_id: str, query: TextQuery):
     """
-    Endpoint for text-based interaction. It directly passes
-    the text to the unified chat logic.
+    Text-in, voice-out endpoint. Useful for testing the pipeline without
+    needing microphone access.
     """
-    return await unified_chat_logic(session_id, query.query)
+    return await _chat_pipeline(session_id, query.query)

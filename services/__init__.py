@@ -1,4 +1,2 @@
-# This file can be left empty.
-# Its presence tells Python that this directory should be treated as a package,
-# allowing you to import modules from it.
-
+# This file marks the services directory as a Python package.
+# Modules: stt_service, llm_service, tts_service

@@ -1,167 +1,158 @@
-# 30 Days of AI Voice Agents
+# Voice AI for Indian Small Businesses
 
-## Table of Contents
-- [About the Project](#about-the-project)
-- [Key Features](#key-features)
-- [System Architecture](#system-architecture)
-- [Architecture Flow](#architecture-flow)
-- [Technology Stack](#technology-stack)
-- [Project Timeline](#project-timeline)
-- [Installation and Setup](#installation-and-setup)
-- [Usage](#usage)
-- [Contributing](#contributing)
-- [Acknowledgments](#acknowledgments)
+A configurable AI voice agent built for Indian SMBs: clinics, salons, real estate offices, home services, restaurants, fitness studios. The agent speaks English, Hindi, and Hinglish, handles inbound voice and web-chat interactions, and is the foundation for a multi-tenant SaaS product.
 
-## About the Project
+This repo is the working prototype. The roadmap to a sellable product lives in `/docs` (PRD, research, monetization plan).
 
-This project documents the 14-day journey of building a fully functional, conversational AI voice agent. Starting from a simple server setup, the project evolved into a sophisticated, voice-first agent capable of understanding speech, maintaining conversation context, generating intelligent responses with an LLM, and speaking back to the user using synthesized voice.
+## What it does today
 
-### Key Features
-- **Voice Interaction**: Real-time speech-to-text and text-to-speech capabilities
-- **Conversational AI**: Powered by Google Gemini for intelligent responses
-- **Interactive Interface**: Modern web-based UI with visual feedback
-- **Modular Architecture**: Clean separation of concerns with FastAPI backend
+A single user can speak into the browser. The backend:
 
+1. Transcribes speech via **Sarvam Saaras v3** (native Indian-language STT with code-mixing).
+2. Generates a reply via **Google Gemini 2.0 Flash** with a voice-tuned system prompt (short, plain-spoken, no markdown).
+3. Synthesizes a reply via **Sarvam Bulbul v3** (Indian voice personas, 11 languages, telephony-grade).
+4. Plays the response back to the user with conversation history preserved per session.
 
-## System Architecture
+What it does NOT do yet: multi-tenant, WhatsApp channel, phone numbers, owner dashboard, streaming. See the PRD for the full roadmap.
 
-The application uses a modern client-server architecture. The backend orchestrates a pipeline of powerful AI services to create a seamless conversational experience.
+## Architecture
 
-### Components
+```
+Browser  ──speech──▶  FastAPI  ──audio bytes──▶  Sarvam Saaras (STT)
+                       │                              │
+                       │                              transcript
+                       │                              ▼
+                       │                         Gemini 2.0 Flash (LLM)
+                       │                              │
+                       │                              reply text
+                       │                              ▼
+                       ◀──base64 audio data URL──  Sarvam Bulbul (TTS)
+```
 
-####  User
-- Interacts with the application through their browser
-- Uses microphone to speak and listens to synthesized audio responses
+Single FastAPI app. Services are isolated in `services/` so swapping providers is one file each.
 
-####  Frontend (Browser)
-- Lightweight frontend built with HTML, TailwindCSS, and vanilla JavaScript
-- Captures audio, manages UI states (recording, thinking), and plays responses
+## Tech stack
 
-####  Backend (FastAPI)
-- Robust Python server using FastAPI framework
-- Handles API requests, manages conversation history, and orchestrates the AI pipeline
+| Layer | Tech | Why |
+|-------|------|-----|
+| Backend | Python 3.10+, FastAPI | Async, lightweight, good for streaming later |
+| STT | Sarvam Saaras v3 | Native Indian-language quality, telephony-tuned, INR billing |
+| LLM | Google Gemini 2.0 Flash | Cheap, fast, multilingual including Hinglish |
+| TTS | Sarvam Bulbul v3 | Native Indian voices, code-mixing, 24 kHz output |
+| Frontend | Vanilla JS + Tailwind CDN | No build step, instant iteration |
+| Templating | Jinja2 | Single template, simple |
 
-####  AI Services
-- **AssemblyAI (STT)**: Speech-to-Text conversion
-- **Google Gemini (LLM)**: Large Language Model for intelligent responses
-- **Murf AI (TTS)**: Text-to-Speech synthesis
+Stack picked for the Indian-SMB market: India-native vendors where it matters most (voice quality), INR billing where possible, sub-2s latency target.
 
-### Architecture Flow
-1. User speaks into the browser
-2. Audio is sent to the backend → Backend transcribes (STT)
-3. Backend processes with LLM (using chat history) → Generates speech (TTS)
-4. Synthesized audio is returned and played in the browser
+## Setup
 
-## Technology Stack
+### Prereqs
+- Python 3.10 or higher
+- Modern Chromium-based browser (Mic API)
+- Sarvam API key from <https://dashboard.sarvam.ai>
+- Gemini API key from <https://aistudio.google.com/apikey>
 
-| Component | Technology | Purpose |
-|-----------|------------|---------|
-| **Backend Language** | Python | Core server-side development |
-| **Web Framework** | FastAPI | High-performance web framework |
-| **Frontend Language** | JavaScript | Client-side interactions |
-| **CSS Framework** | TailwindCSS | Modern, utility-first styling |
-| **Speech-to-Text** | AssemblyAI | Audio transcription |
-| **Large Language Model** | Google Gemini | AI-powered responses |
-| **Text-to-Speech** | Murf AI | Voice synthesis |
+### Install
 
-## Project Timeline
-
-The project was developed over 14 days with the following key milestones:
-
-| Day | Milestone | Category | Technologies |
-|-----|-----------|----------|-------------|
-| 1 | Project Setup | Backend | FastAPI, Uvicorn, HTML |
-| 2 | First REST TTS Call | AI Integration | Murf AI, REST API |
-| 3 | Playing Back TTS Audio | Frontend | JavaScript, HTML Audio |
-| 4 | Build an Echo Bot | Frontend | MediaRecorder API |
-| 5 | Send Audio to Server | Backend | FastAPI UploadFile |
-| 6 | Server-Side Transcription | AI Integration | AssemblyAI SDK |
-| 7 | Echo Bot v2 | AI Integration | STT + TTS Pipeline |
-| 8 | Integrating an LLM | AI Integration | Google Gemini SDK |
-| 9 | Full Non-Streaming Pipeline | Backend | Complete AI Pipeline |
-| 10 | Chat History | Backend | Session Management |
-| 11 | Error Handling | Backend | Exception Handling |
-| 12 | Revamping the UI | Frontend | CSS Animations, State Management |
-| 13 | Documentation | Project Management | Markdown, README |
-| 14 | Code Refactoring & GitHub | Backend | Modular Architecture |
-
-## Installation and Setup
-
-### Prerequisites
-- Python 3.8 or higher
-- Modern web browser (Chrome recommended)
-- API keys for AssemblyAI, Google Gemini, and Murf AI
-
-### Setup Instructions
-
-1. **Clone the Repository**
 ```bash
-git clone https://github.com/your-username/ai-voice-agents.git
-cd ai-voice-agents
+git clone https://github.com/sinhamajestic/voice-agent.git
+cd voice-agent
+python -m venv venv
+source venv/bin/activate          # macOS/Linux
+# venv\Scripts\activate           # Windows
+pip install -r req.txt
 ```
 
-2. **Install Dependencies**
+### Configure
+
 ```bash
-pip install -r requirements.txt
+cp .env.example .env
+# Edit .env and fill in real keys
 ```
 
-3. **Configure Environment Variables**
-Create a `.env` file in the project root:
-```env
-ASSEMBLYAI_API_KEY=your_assemblyai_key
-GOOGLE_GEMINI_API_KEY=your_gemini_key
-MURF_AI_API_KEY=your_murf_key
+`.env` contents:
+```
+SARVAM_API_KEY=your_sarvam_key
+GEMINI_API_KEY=your_gemini_key
 ```
 
-4. **Run the Application**
+`.env` is gitignored. Never commit real keys.
+
+### Run
+
 ```bash
 uvicorn main:app --reload
 ```
 
-5. **Access the Interface**
-Open your browser and navigate to `http://localhost:8000`
+Open <http://localhost:8000>, click the mic, speak.
 
-## Usage
+## Project layout
 
-1. **Start Recording**: Click the microphone button to begin recording your voice
-2. **Speak**: Talk naturally into your microphone
-3. **Processing**: The system will transcribe your speech → generate a response → synthesize audio
-4. **Listen**: The AI agent will respond with synthesized speech
-5. **Continue**: The conversation maintains context for follow-up questions
+```
+voice_agent/
+├── main.py                  # FastAPI app + routes
+├── config.py                # All settings via pydantic-settings
+├── schemas.py               # Request / response models
+├── services/
+│   ├── stt_service.py       # Sarvam Saaras v3 transcription
+│   ├── llm_service.py       # Gemini 2.0 Flash with voice-tuned prompt
+│   └── tts_service.py       # Sarvam Bulbul v3 synthesis
+├── templates/
+│   └── index.html           # Single-page UI
+├── static/
+│   ├── script.js            # Recording, state machine, audio playback
+│   └── style.css            # Mic button animations
+├── .env.example             # Keys template (real .env is gitignored)
+├── req.txt                  # Python dependencies
+└── README.md
+```
 
-### Features
-- ✓ Real-time voice interaction
-- ✓ Context-aware conversations
-- ✓ Visual feedback during processing
-- ✓ Error handling with fallback responses
+## API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/` | Web UI |
+| `GET` | `/healthz` | Liveness probe |
+| `POST` | `/agent/chat_audio/{session_id}` | Speech in, speech-and-text out |
+| `POST` | `/agent/chat_text/{session_id}` | Text in, speech-and-text out |
+
+Response shape:
+```json
+{
+  "audio_url": "data:audio/wav;base64,UklGRi...",
+  "user_transcript": "what are your timings",
+  "llm_response": "We are open from 9 AM to 7 PM, Monday to Saturday."
+}
+```
+
+`audio_url` is a base64 data URL playable directly in `<audio>.src`. No external file hosting needed.
+
+## Migration notes
+
+This codebase previously used AssemblyAI (STT) + Murf (TTS) + Gemini 1.5 Flash. Migrated to Sarvam + Gemini 2.0 to:
+- Cut per-call cost roughly in half (4 INR/min → ~2 INR/min blended)
+- Get natively Indian voices for the target market
+- Consolidate to two vendors (Sarvam + Google), both India-friendly
+- Use a TTS model that handles Hinglish code-mixing out of the box
+
+See commit history for the diff.
+
+## Roadmap
+
+The full product plan lives in the design docs (separate from this repo, currently). Headlines:
+
+- **V0 (this repo, current):** Working single-tenant voice demo on the new stack.
+- **V0.1:** Streaming STT + LLM + TTS to push latency under 2 seconds end-to-end.
+- **V1 (next 8 weeks):** Multi-tenant refactor, onboarding wizard, RAG knowledge base, dashboard with transcripts and leads, 2 vertical templates (dental, salon), web widget channel, design partners onboarded.
+- **V1.5:** WhatsApp Business API channel, Hindi+Hinglish polish, billing.
+- **V2:** Inbound phone via Exotel, more verticals, owner analytics.
 
 ## Contributing
 
-We welcome contributions! Please follow these steps:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-### Focus Areas
-- Adding streaming support for real-time responses
-- Enhancing UI/UX design
-- Integrating alternative AI services
-- Performance optimizations
-- Mobile responsiveness
+This is an in-progress product. Issues and PRs welcome, but feature requests are best directed via the issues tab so they can be prioritized against the roadmap.
 
 ## Acknowledgments
 
-- **AssemblyAI** - For providing excellent speech-to-text capabilities
-- **Google Gemini** - For powering the conversational AI
-- **Murf AI** - For high-quality text-to-speech synthesis
-- **FastAPI** - For the robust web framework
-- **TailwindCSS** - For the modern styling framework
-
----
-
-**Built with ❤️ for the AI community**
-
-*Last Updated: August 15, 2025*
+- **Sarvam AI** for STT and TTS that actually sound Indian
+- **Google Gemini** for the LLM
+- **FastAPI** and **Tailwind** for not getting in the way

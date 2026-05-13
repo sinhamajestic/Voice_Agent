@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Aditya's Voice AI – Day 14</title>
+  <title>Aditya's Voice AI</title>
   <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://unpkg.com/feather-icons"></script>
 </head>
 <body class="bg-gradient-to-br from-neutral-800 via-blue-700 to-blue-400 min-h-screen flex items-center justify-center font-sans">
-  
+
   <div class="backdrop-blur-lg bg-white bg-opacity-25 rounded-3xl shadow-2xl p-8 max-w-2xl w-full flex flex-col gap-6 border border-white/20 backdrop-saturate-150">
 
     <section>
@@ -21,30 +21,23 @@
           AI Voice Agent
         </div>
         <div class="text-lg font-semibold text-white/90">
-          Day 14 of 30 · Making it Open Source
+          Built for Indian small businesses
         </div>
       </div>
     </section>
 
     <div class="mb-2">
-      <div class="flex justify-between items-center mb-2">
-        <span class="text-sm font-semibold text-white/80">Challenge Progress</span>
-        <span class="text-sm font-bold text-yellow-400">14/30 Days</span>
-      </div>
-      <div class="w-full bg-black bg-opacity-20 rounded-full h-3 shadow-inner mb-2">
-        <div style="width: 47%" class="bg-gradient-to-r from-yellow-400 to-orange-400 h-3 rounded-full transition-all shadow-md"></div>
-      </div>
       <div class="text-center text-xs text-white/70">
-        ✅ Day 1-12: Core Build & UI • ✅ Day 13: Documentation • ✅ Day 14: Open Source
+        Speaks English, Hindi, and Hinglish &middot; Powered by Sarvam &amp; Gemini
       </div>
     </div>
 
     <section class="border-t border-white/20 pt-6 flex flex-col justify-center items-center h-56">
-        
+
         <div id="status-container" class="h-8 mb-6 flex items-center justify-center">
             <p id="status-text" class="text-white/90 text-center text-xl font-medium"></p>
         </div>
-        
+
         <button id="mic-button" class="relative w-24 h-24 rounded-full bg-blue-600 text-white flex items-center justify-center transition-all duration-300 ease-in-out shadow-lg hover:bg-blue-700 disabled:bg-gray-500 disabled:opacity-70">
             <span class="mic-icon" data-state="ready"><i data-feather="mic" class="w-10 h-10"></i></span>
             <span class="mic-icon hidden" data-state="recording"><i data-feather="square" class="w-10 h-10"></i></span>
@@ -54,8 +47,8 @@
     </section>
 
     <div class="text-center text-xs text-white/80 pt-6 border-t border-white/20 select-none">
-        <div class="font-semibold mb-1">Powered by</div>
-        <span>Murf AI · AssemblyAI · Gemini · FastAPI</span>
+        <div class="font-semibold mb-1">Stack</div>
+        <span>Sarvam Saaras (STT) &middot; Sarvam Bulbul (TTS) &middot; Gemini 2.0 Flash &middot; FastAPI</span>
     </div>
   </div>
 

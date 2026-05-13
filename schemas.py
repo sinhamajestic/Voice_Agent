@@ -1,24 +1,32 @@
-from pydantic import BaseModel
 from typing import Optional
+
+from pydantic import BaseModel
+
 
 # --- Request Schemas ---
 
+
 class TextQuery(BaseModel):
     """
-    Defines the shape for a text-based query to the agent.
-    This is used for the /agent/chat_text/{session_id} endpoint.
+    Text-based query payload for /agent/chat_text/{session_id}.
     """
+
     query: str
 
 
 # --- Response Schemas ---
 
+
 class ChatResponse(BaseModel):
     """
-    Defines the structure for a successful response from the agent.
-    It includes the audio URL for the agent's spoken response,
-    the transcript of the user's query, and the full text from the LLM.
+    Successful agent response.
+
+    audio_url is a base64 data URL of the form "data:audio/wav;base64,..."
+    that the frontend can assign directly to an <audio> element's src. We
+    keep the field name "audio_url" for frontend compatibility even though
+    it is no longer an external URL.
     """
+
     audio_url: str
     user_transcript: str
     llm_response: str
@@ -26,13 +34,11 @@ class ChatResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     """
-    Defines the structure for an error response.
-    This can be used for various failure scenarios, such as transcription
-    failures or critical pipeline errors. The fields are optional to
-    accommodate different error types.
+    Structured error response. All fields optional so this can carry
+    either a plain-text detail or a synthesized error audio.
     """
+
     detail: Optional[str] = None
     audio_url: Optional[str] = None
     text: Optional[str] = None
     is_error: bool = True
-
